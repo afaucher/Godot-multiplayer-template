@@ -22,8 +22,8 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	var vp := get_viewport_rect().size
-	position = vp * 0.5
-	var fit := minf(vp.x, vp.y) * 0.86 / (2.0 * RallyBall.HALF * PX_PER_M)
+	position = vp * 0.5 + Vector2(0, 24)   # a little room for the HUD strip at the top
+	var fit := minf(vp.x, vp.y) * 0.78 / (2.0 * RallyBall.HALF * PX_PER_M)
 	scale = Vector2.ONE * fit
 	var me := Net.my_seat()
 	rotation = -float(maxi(me, 0)) * PI * 0.5

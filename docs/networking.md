@@ -157,7 +157,7 @@ becomes a generic sample that `NetStream`'s field list interpolates (hermite / l
 
 The core layer also gets **one improvement before the port is called done**: `NetLink` delays a reliable event by an
 extra round trip with probability `loss`. A lost reliable packet costs a retransmit on a real link, and today's
-simulator doesn't show that spike.
+simulator doesn't show that spike. **Done** (`tests/test_net_link_sim.gd`; recorded in `docs/net-provenance.md`).
 
 ### `scripts/net/session/`: new files, small, written against the template's protocol
 Each new file is written fresh against `docs/SPEC.md` §5.4, with the named source open beside it as the reference
@@ -169,7 +169,7 @@ left out:
 | `net_session.gd` (`Session` autoload) | babamech `net_session.gd` | Transports (ENet/Steam), handshake, roster, refusals, kick, leave/bye/linger, watchdogs, relayed broadcast. **Target < 600 lines** (babamech's is 1,521 with game code) |
 | `net_seats.gd` | cast `seat_handover.gd` | 4 seats; owner (peer or bot) and **ownership epoch** per seat; the host's `take` / `release`; `match.seat` |
 | `net_match.gd` | babamech `net_mission.gd` (launch/barrier) | `match.launch / ready / wait / go / end / rematch`, checksum barrier, desync and slow-load kicks |
-| `net_join.gd` | cast `net_join.gd` | Drop-in in every state; the late-join snapshot from `GameMode.late_join_state()` |
+| `net_join.gd` | cast `net_join.gd` | Drop-in in every state; the late-join snapshot from `GameMode.late_join_state()`. **As built: folded into `net_match.gd`**, because joining mid-match is one more branch of the same state machine |
 | `net_stream.gd` | babamech `net_mech_stream.gd` + `net_mech_codec.gd` | A **generic owned-actor stream**: the game registers a field list (name, type, quantisation, interpolation: hermite / linear / angle / step). It builds the codec, keeps packets under the MTU, puts the epoch in the header, forwards through the host with age, and feeds a `NetPuppetBuffer` per actor |
 | `net.gd` (`Net` facade) | cast `net.gd` | Authority kinds, `is_host`, `online`, `owner_of`, `is_puppet`, `resolves`, `request`, `guard_write`. Actor-agnostic: works on anything with `net_fields()` and an owner id |
 

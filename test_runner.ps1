@@ -80,7 +80,16 @@ function Start-Godot([string]$Name, [string]$Extra = "", [string]$Timing = "--fi
 # The lines that fail a test whatever its exit code. "ERROR:" / "WARNING:" at the start of a line is how the engine
 # reports push_error / push_warning and its own problems (leaked instances at exit, a missing resource ...).
 $script:badLine = '(?m)^(SCRIPT ERROR|Parse Error|ERROR:|WARNING:)'
-function Test-Bad([string]$Text) { return $Text -match $script:badLine }
+# -Visual only: lines the DISPLAY causes, not the game. Each entry needs a reason. Never applies to -TestAll.
+#  - xvfb's software OpenGL (Mesa llvmpipe) has no swap control, so the engine can't set V-Sync on a virtual display.
+$script:visualEnvLines = @("^WARNING: Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver\.")
+function Test-Bad([string]$Text) {
+    if ($Visual) {
+        $kept = $Text -split "`r?`n" | Where-Object { $l = $_; -not ($script:visualEnvLines | Where-Object { $l -match $_ }) }
+        $Text = $kept -join "`n"
+    }
+    return $Text -match $script:badLine
+}
 function Show-Bad([string]$Text, [string]$Prefix = "", [int]$Max = 15) {
     $Text -split "`r?`n" | Where-Object { $_ -match "ASSERT FAILED|SCRIPT ERROR|Parse Error|^ERROR:|^WARNING:|TEST FAILED|^\s+at:" } |
         Select-Object -First $Max | ForEach-Object { Write-Host "        $Prefix$_" }
@@ -230,7 +239,11 @@ if ($Visual) {
     $names = @($names | Where-Object { Test-Marker $_ "VISUAL" })
     if ($names.Count -eq 0) { Write-Host "No visual tests (const VISUAL := true)." -ForegroundColor Yellow; exit 1 }
     foreach ($n in $names) {
-        $r = Start-Test $n "--resolution 1600x900"
+        # A display without Vulkan (xvfb, a VM) would fall back to OpenGL with engine warnings, which fail the run:
+        # Linux uses OpenGL from the start (MPT_VISUAL_DRIVER picks another, "" = the project's default).
+        $drv = if ($null -ne $env:MPT_VISUAL_DRIVER) { $env:MPT_VISUAL_DRIVER } elseif ($IsLinux) { "opengl3" } else { "" }
+        $extra = "--resolution 1600x900" + $(if ($drv -ne "") { " --rendering-driver $drv --disable-vsync" } else { "" })
+        $r = Start-Test $n $extra
         $total += 1
         if (-not (Finish-Test $r ", visual")) { $failed += $n }
     }

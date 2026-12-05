@@ -1,6 +1,7 @@
 class_name NetLink
 extends RefCounted
-## (Godot Multiplayer Template: copied verbatim from babamech 0d27844 except this line; docs/net-provenance.md.)
+## (Godot Multiplayer Template: copied from babamech 0d27844, docs/net-provenance.md. Template change: a reliable event is
+## "lost" with probability `loss` and resent one round trip later, so the simulator shows the retransmit spike.)
 ## The lag and loss simulator (networking.md "Day-one infrastructure" item 6). It sits on EVERY process's
 ## INBOUND side, inside NetWire, so with every peer running it both directions of every connection are
 ## simulated: a client's messages to the host are as late as the host's to the client. (Bridge delayed only
@@ -10,7 +11,8 @@ extends RefCounted
 ##   probability `loss`.
 ## - Reliable events are delayed by the same latency +- jitter but never dropped and never reordered: each
 ##   release time is at least the previous one, which is what an ordered reliable channel looks like after a
-##   retransmit.
+##   retransmit. With probability `loss` the first send is "lost" and the event arrives one round trip
+##   (2 x latency) later, holding back everything sent after it (head-of-line blocking).
 ##
 ## Times are wall-clock microseconds (Time.get_ticks_usec), never game time: the link has to behave the same
 ## when a frame hitches. Items are released when the owner polls (every frame), so the effective resolution
@@ -31,18 +33,20 @@ var latency_ms := 0.0
 var jitter_ms := 0.0
 var loss := 0.0
 
-## Counters since configure(): unreliable packets dropped, items delayed.
+## Counters since configure(): unreliable packets dropped, items delayed, reliable events resent.
 var dropped := 0
 var delayed := 0
+var resent := 0
 
 var _rng := RandomNumberGenerator.new()
+var _resend_rng := RandomNumberGenerator.new()   ## its own stream, so the unreliable drops stay as they were
 var _unreliable: Array = []      ## [release_usec, item], kept sorted by release time
 var _reliable: Array = []        ## [release_usec, item], FIFO (release times never decrease)
 var _last_reliable_usec := 0
 
 
 func _init(preset_name: String = "off", rng_seed: int = 1) -> void:
-	_rng.seed = rng_seed
+	seed_with(rng_seed)
 	configure(preset_name)
 
 
@@ -56,11 +60,13 @@ func configure(preset_name: String) -> bool:
 	loss = float(p["loss"])
 	dropped = 0
 	delayed = 0
+	resent = 0
 	return ok
 
 
 func seed_with(value: int) -> void:
 	_rng.seed = value
+	_resend_rng.seed = value ^ 0x5E5E7
 
 
 func is_active() -> bool:
@@ -89,7 +95,11 @@ func push_unreliable(now_usec: int, item: Variant) -> bool:
 
 ## An inbound reliable event: delayed, never lost, never overtakes an earlier one.
 func push_reliable(now_usec: int, item: Variant) -> void:
-	var at := maxi(now_usec + _delay_usec(), _last_reliable_usec)
+	var at := now_usec + _delay_usec()
+	if loss > 0.0 and _resend_rng.randf() < loss:
+		at += int(2.0 * latency_ms * 1000.0)
+		resent += 1
+	at = maxi(at, _last_reliable_usec)
 	_last_reliable_usec = at
 	_reliable.append([at, item])
 	delayed += 1

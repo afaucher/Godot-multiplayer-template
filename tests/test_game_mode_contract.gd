@@ -2,22 +2,40 @@ extends TestCase
 ## The GameMode contract (docs/SPEC.md 6, 6.1), for EVERY registered mode (the placeholder, the stub, your game):
 ## build + checksum deterministic for a seed (and different for another seed), schemas valid, results() matching
 ## stats_schema(), a late_join_state() -> apply_late_join() round trip giving the same checksum and public_state(), and a
-## bot for every seat. Runs a short solo match of each mode so results() has something to report.
+## bot for every seat. Runs a short solo match of each mode so results() has something to report. In the template it
+## also checks the skeleton mode tools/new_project.ps1 writes for a new game (tools/new_project/skeleton_mode.gd.tmpl).
 
 const REALTIME := true
-const TEST_TIMEOUT := 60
+const TEST_TIMEOUT := 90
 const TYPES := ["bool", "int", "enum", "float"]
+const SKELETON := "res://tools/new_project/skeleton_mode.gd.tmpl"
+const SKELETON_OUT := "user://contract_skeleton/mode.gd"
 
 
 func setup() -> void:
-	use_wall_clock(55.0)
+	use_wall_clock(85.0)
 	ModeRegistry.register("stub", "res://scripts/test_support/stub_mode.gd")
+	_register_skeleton()
 	var ids := ModeRegistry.ids()
 	check(ids.has("stub"), "the stub is registered")
 	check(ids.size() >= 2, "the placeholder game is registered too (%s)" % [ids])
 	for mode_id in ids:
 		await _check_mode(mode_id)
 	finish()
+
+
+## The skeleton as new_project.ps1 writes it (its class_name line dropped: it is checked here under another name).
+func _register_skeleton() -> void:
+	if not FileAccess.file_exists(SKELETON):
+		return
+	var src := FileAccess.get_file_as_string(SKELETON)
+	src = src.replace("__CLASS__", "SkeletonCheck").replace("__ID__", "skeleton").replace("__TITLE__", "Skeleton")
+	var lines := Array(src.split("\n")).filter(func(l: String) -> bool: return not l.begins_with("class_name "))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SKELETON_OUT.get_base_dir()))
+	var f := FileAccess.open(SKELETON_OUT, FileAccess.WRITE)
+	f.store_string("\n".join(lines))
+	f.close()
+	ModeRegistry.register("skeleton", SKELETON_OUT)
 
 
 func _check_mode(mode_id: String) -> void:

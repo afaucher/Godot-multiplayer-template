@@ -5,7 +5,7 @@ extends TestCase
 ## the goal crossing is where the flight says); a deflection depends on where the paddle was hit.
 
 const REALTIME := true
-const TEST_TIMEOUT := 120
+const TEST_TIMEOUT := 200
 
 
 func setup() -> void:
@@ -100,13 +100,14 @@ func _bot_match() -> void:
 	Session.start_solo()
 	Session.set_opts({"mode": "rally", "points": 3, "ball_speed": "fast"})
 	Session.match_net.outcome_hold = 0.2
+	Session.match_net.fixed_seed = 7   # the same serves every run (a 3-point bot match takes about 85 s of wall time)
 	Session.match_net.start_countdown()
 	if not await wait_wall(func() -> bool: return Flow.started, 8.0, "the match starts"):
 		return
 	# The local player's seat is driven by the bot behaviour too, so the match plays itself.
 	(Flow.mode as RallyMode).autopilot = true
 	var t0 := Time.get_ticks_msec()
-	if not await wait_wall(func() -> bool: return Session.match_net.state != NetMatch.PLAYING, 100.0, "a bot match reaches 3 points"):
+	if not await wait_wall(func() -> bool: return Session.match_net.state != NetMatch.PLAYING, 170.0, "a bot match reaches 3 points"):
 		return
 	var r := Session.match_net.last_results
 	var pts: Dictionary = (r["stats"] as Dictionary)["points"]

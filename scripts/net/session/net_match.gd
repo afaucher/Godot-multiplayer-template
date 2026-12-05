@@ -95,6 +95,12 @@ func reset() -> void:
 	_phase_until = 0.0
 
 
+## How long the results board stays up: the host's lobby option "results_hold" when set, else results_hold.
+func hold() -> float:
+	var s := _session()
+	return float(s.opts.get("results_hold", results_hold)) if s != null else results_hold
+
+
 func lobby_state() -> String:
 	return {LOBBY: "lobby", COUNTDOWN: "lobby", LOADING: "loading", RESULTS: "results"}.get(state, "match")
 
@@ -382,7 +388,7 @@ func _process(_delta: float) -> void:
 				_check_barrier()
 		OUTCOME:
 			if now >= _phase_until:
-				_phase_until = now + results_hold
+				_phase_until = now + hold()
 				_set_state(RESULTS)
 				s.broadcast_roster()
 		RESULTS:

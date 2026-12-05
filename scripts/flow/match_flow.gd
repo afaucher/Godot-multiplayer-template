@@ -29,13 +29,17 @@ var _end_sent := false
 
 
 func _ready() -> void:
-	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Pausable: only solo ever pauses the tree (the pause menu; Session.pause_solo stops the clock with it), and then the
+	# match and its bots stop too. Online the tree never pauses.
+	process_mode = Node.PROCESS_MODE_PAUSABLE
 	var m := Session.match_net
 	m.launched.connect(_on_launched)
 	m.went.connect(_on_went)
 	m.seat_changed.connect(_on_seat_changed)
 	m.joined_match.connect(_on_joined)
 	m.state_changed.connect(_on_state)
+	m.ended.connect(func(_reason: String, results: Dictionary) -> void:
+		ResultsLog.write(results, str(params.get("mode", "")), params.get("opts", {})))
 	m.late_state_provider = func() -> Dictionary: return mode.late_join_state() if mode != null else {}
 	Session.event_received.connect(_on_event)
 	Session.session_ended.connect(func(_r: String) -> void: teardown())

@@ -1,0 +1,142 @@
+class_name __CLASS__
+extends GameMode
+## __TITLE__: the starting point tools/new_project.ps1 wrote in place of the placeholder game. Replace the game, keep the
+## contract (docs/game-mode-contract.md; tests/test_game_mode_contract.gd checks every registered mode).
+##
+## What it does now: four dots on a ring. Each player steers their own dot with move_left / move_right; a bot's dot
+## circles on its own. The match runs for a fixed time; the stat is the distance travelled.
+##
+## Networking shapes (docs/networking.md 5):
+##   dot       OWNED ACTOR: its seat's machine (the player's, or the host for a bot) streams its angle (Net.stream)
+##   clock     derived from the shared clock (start_at + length): nothing to replicate
+##   distance  host-decided: the host adds up what it saw, results() reports it
+
+const SPEED := 1.6          ## radians per second at full stick
+const RING := 260.0         ## pixels
+const DOT := 18.0
+
+var seed_ := 0
+var opts := {}
+var start_at := 0.0
+## seat -> angle (radians), this machine's view.
+var angles := {}
+## Host: seat -> radians travelled (the one stat).
+var travelled := {}
+var dots: Array[Polygon2D] = []
+var root: Node2D = null
+
+
+func net_fields() -> Dictionary:
+	return {"seed_": Net.SPAWN, "opts": Net.SPAWN, "start_at": Net.SPAWN, "angles": Net.OWNER, "travelled": Net.LOCAL,
+		"dots": Net.LOCAL, "root": Net.LOCAL}
+
+
+func id() -> String:
+	return "__ID__"
+
+
+func display_name() -> String:
+	return "__TITLE__"
+
+
+func options_schema() -> Array[Dictionary]:
+	return [{"key": "length", "label": "Match length (s)", "type": "int", "default": 60, "min": 15, "max": 600}]
+
+
+func stats_schema() -> Array[Dictionary]:
+	return [{"id": "distance", "label": "Distance", "better": "high", "format": "%.1f"}]
+
+
+func build(seed_value: int, o: Dictionary, _seats: Array) -> Node:
+	seed_ = seed_value
+	opts = merged_opts(o)
+	root = Node2D.new()
+	root.name = "__CLASS__"
+	root.ready.connect(func() -> void: root.position = root.get_viewport_rect().size * 0.5)
+	var roster := Session.roster()
+	for seat in Session.MAX_SEATS:
+		angles[seat] = seat * PI * 0.5
+		travelled[seat] = 0.0
+		var d := Polygon2D.new()
+		d.name = "Dot%d" % seat
+		var pts := PackedVector2Array()
+		for i in 16:
+			pts.append(Vector2.from_angle(TAU * i / 16.0) * DOT)
+		d.polygon = pts
+		d.color = Palette.seat_colors(roster)[seat] if not roster.is_empty() else Palette.seat(seat)
+		root.add_child(d)
+		dots.append(d)
+	Session.stream.configure([{"name": "a", "kind": "angle", "interp": "angle"}])
+	_place()
+	return root
+
+
+func checksum() -> String:
+	return ("__ID__|%d|%s" % [seed_, JSON.stringify(opts)]).md5_text()
+
+
+func start(at: float) -> void:
+	start_at = at
+
+
+func on_seat_changed(seat: int, _owner: int, epoch: int) -> void:
+	Session.stream.drop_local(seat)
+	Session.stream.set_epoch(seat, epoch)
+
+
+func late_join_state() -> Dictionary:
+	return {"angles": angles.duplicate(), "start_at": start_at}
+
+
+func apply_late_join(state: Dictionary) -> void:
+	for k: Variant in state.get("angles", {}):
+		angles[int(k)] = float(state["angles"][k])
+	start_at = float(state.get("start_at", start_at))
+	_place()
+
+
+func tick(dt: float) -> void:
+	for seat in Session.MAX_SEATS:
+		var before := float(angles[seat])
+		if Net.resolves(seat):
+			var axis := 1.0 if Session.seats.is_bot(seat) else Input.get_axis("move_left", "move_right")
+			angles[seat] = wrapf(before + axis * SPEED * dt, -PI, PI)
+			Session.stream.set_local(seat, Net.epoch_of(seat), {"a": angles[seat]})
+		else:
+			var s := Session.stream.puppet(seat)
+			if not s.is_empty():
+				angles[seat] = float(s["a"])
+		if Net.is_host():
+			travelled[seat] = float(travelled[seat]) + absf(angle_difference(before, float(angles[seat])))
+	_place()
+
+
+func _place() -> void:
+	for seat in dots.size():
+		dots[seat].position = Vector2.from_angle(float(angles[seat])) * RING
+
+
+func time_left() -> float:
+	return maxf(float(opts.get("length", 60)) - (Net.host_time() - start_at), 0.0)
+
+
+func is_over() -> bool:
+	return start_at > 0.0 and time_left() <= 0.0
+
+
+func results() -> Dictionary:
+	var order := [0, 1, 2, 3]
+	order.sort_custom(func(a: int, b: int) -> bool: return float(travelled[a]) > float(travelled[b]))
+	return {"outcome": "win", "winner_seats": [order[0]], "placements": order,
+		"stats": {"distance": travelled.duplicate()}, "length_s": float(opts.get("length", 60))}
+
+
+func public_state() -> Dictionary:
+	return {"time_left": snappedf(time_left(), 0.1)}
+
+
+func hud_scoreline(_state: Dictionary) -> Array:
+	var out := []
+	for seat in Session.MAX_SEATS:
+		out.append({"label": "", "value": "%.0f" % float(travelled.get(seat, 0.0))})
+	return out

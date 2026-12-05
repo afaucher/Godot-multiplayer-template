@@ -1,6 +1,6 @@
 extends TestCase
-## The project opens: settings the template relies on, the engine is the pinned one, the start screen builds and fills
-## the 1600x900 canvas. Runs first in -TestAll (the runner stops the batch when it fails).
+## The project opens: settings the template relies on, the engine is the pinned one, the menu builds and its main menu
+## fills the 1600x900 canvas. Runs first in -TestAll (the runner stops the batch when it fails).
 
 
 func setup() -> void:
@@ -20,15 +20,16 @@ func setup() -> void:
 	# Every bus the settings sliders drive exists.
 	for bus in ["Master", "Music", "SFX", "UI"]:
 		check(AudioServer.get_bus_index(bus) >= 0, "audio bus %s" % bus)
-	# The start screen builds and fills the canvas.
-	var scene: PackedScene = load("res://scenes/title.tscn")
-	check(scene != null, "title scene loads")
-	var title: Control = scene.instantiate()
-	get_tree().root.add_child(title)
+	# The menu builds and its main menu fills the canvas.
+	var scene: PackedScene = load("res://scenes/menu.tscn")
+	check(scene != null, "menu scene loads")
+	var screens: Screens = scene.instantiate()
+	get_tree().root.add_child(screens)
 	await frames(2)
-	var rect := title.get_global_rect()
-	check(rect.size.x >= 1600.0 and rect.size.y >= 900.0, "start screen fills the canvas (%s)" % rect.size)
-	check(title.find_child("BuildVersion", true, false) != null, "start screen shows the build stamp")
-	title.queue_free()
+	eq(screens.current, "menu", "the menu opens on the main menu")
+	var rect := screens.screen.get_global_rect() if screens.screen != null else Rect2()
+	check(rect.size.x >= 1600.0 and rect.size.y >= 900.0, "the main menu fills the canvas (%s)" % rect.size)
+	check(screens.screen != null and screens.screen.find_child("BuildVersion", true, false) != null, "the main menu shows the build stamp")
+	screens.queue_free()
 	await frames(1)
 	finish()

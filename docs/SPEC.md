@@ -776,6 +776,22 @@ adds a line under `Unreleased` (Added / Changed / Fixed / Removed); `AGENTS.md` 
 | **M7** | Sign-off and polish | Two-PC Steam checklist passed (lobbies, invites both ways, cold-start invite, avatars, SDR RTT, 20-min coast soak with telemetry reviewed); `new_project.ps1` produces a renamed project that passes all tests |
 | v2 | Later | Spectator mode, text chat, macOS export, host migration (only if a game needs it) |
 
+### 11.1 As built: where the code differs from this spec
+Recorded at M7 (2026-12-05). Where the code and this spec disagree, the code and these notes are current.
+- **Autoloads.** `Session`, `Flow` (MatchFlow, pausable) and `Audio` (AudioDirector, generated sounds). `GameSettings`
+  and `InputSetup` stay static.
+- **No `net_join.gd`.** Drop-in is a branch of `net_match.gd`'s state machine. The countdown cancels itself when the
+  roster changes.
+- **GameMode** has `tick(dt)` (every machine, every frame) alongside `host_tick`. Event kinds are `"<id>.*"` (Rally
+  sends `rally.*`).
+- **Test runner.** A `REALTIME` marker runs wall-clock-paced tests under `--max-fps 60`. `test_flow_loop` runs with 3
+  processes under off and coast. Under `-Visual` on Linux, the runner uses OpenGL and ignores xvfb's V-Sync warning
+  (open for the owner in `docs/decisions.md`).
+- **CrewAuto** flags also include `--opts`, `--auto-play` and `--mode`. Template tests register the stub at run time
+  (`ModeRegistry.register`), so a build ships only the real modes.
+- **Not built yet:** `mutation_check.ps1`, the lab (`lab.ps1`, `test_lab`) and `GraphicsQuality` (2D template). The
+  two-PC Steam checklist (M7) needs two real machines: `docs/steam-playtest-checklist.md`.
+
 ---
 
 ## 12. Open questions for you

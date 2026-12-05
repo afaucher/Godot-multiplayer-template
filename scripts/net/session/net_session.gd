@@ -79,6 +79,11 @@ var members: Dictionary = {}
 var opts: Dictionary = {}
 var link_preset := "off"
 var last_reason := ""
+## The latest progress line while opening or joining ("Creating a lobby...") for the Busy screen.
+var status_text := ""
+## The last session ended because this player left (leave()), not because of the host or the network: the menu shows
+## no reason for it.
+var left_by_choice := false
 ## This machine's profile (Settings > Profile; --net-name overrides the name).
 var player_name := ""
 var player_color := 0
@@ -94,6 +99,9 @@ var refusals := 0
 var _pending: Dictionary = {}      ## host: peer -> usec connected, no hello yet
 var _refused: Dictionary = {}      ## host: peer -> usec told why; disconnected after REFUSE_GRACE
 var _last_heard: Dictionary = {}
+var _solo_paused_usec := 0
+var _enet_port := DEFAULT_PORT
+var _enet_address := ""
 var _deadline_usec := 0
 var _find_first := false
 var _browsing := false
@@ -204,11 +212,32 @@ func local_id() -> int:
 
 
 func host_time() -> float:
-	return clock.host_time(Time.get_ticks_usec())
+	return clock.host_time(_solo_paused_usec if _solo_paused_usec > 0 else Time.get_ticks_usec())
 
 
 func member(peer: int) -> Dictionary:
 	return members.get(peer, {})
+
+
+## A member's Steam avatar (null without Steam or until it loads; `done(texture)` runs when it arrives).
+func avatar(steam_id: int, done: Callable = Callable()) -> Texture2D:
+	if steam_id == 0 or not steam_available():
+		return null
+	return SteamAvatar.request(steam_id, done)
+
+
+## The code a friend needs to join: the Steam lobby id, or this host's LAN address and port on ENet ("" offline).
+func lobby_code() -> String:
+	if phase != Phase.ONLINE or transport == Transport.SOLO:
+		return ""
+	if transport == Transport.STEAM:
+		return str(lobby.lobby_id)
+	if not hosting:
+		return _enet_address
+	for a: String in IP.get_local_addresses():
+		if a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254."):
+			return "%s:%d" % [a, _enet_port]
+	return "127.0.0.1:%d" % _enet_port
 
 
 func steam_available() -> bool:
@@ -253,6 +282,24 @@ func start_solo() -> bool:
 	return true
 
 
+## Solo only: stop the shared clock (the pause menu, focus loss) and start it again where it stopped, so every
+## scheduled effect (a ball's flight, the countdown, the results board) waits too. Online, nothing pauses.
+func pause_solo(on: bool) -> void:
+	if transport != Transport.SOLO or phase != Phase.ONLINE:
+		_solo_paused_usec = 0
+		return
+	var now := Time.get_ticks_usec()
+	if on and _solo_paused_usec == 0:
+		_solo_paused_usec = now
+	elif not on and _solo_paused_usec > 0:
+		clock._epoch_usec += now - _solo_paused_usec
+		_solo_paused_usec = 0
+
+
+func solo_paused() -> bool:
+	return _solo_paused_usec > 0
+
+
 func host_enet(port: int = DEFAULT_PORT) -> bool:
 	if not _can_start():
 		return false
@@ -261,6 +308,7 @@ func host_enet(port: int = DEFAULT_PORT) -> bool:
 	if err != OK:
 		_end("Couldn't open port %d (error %d)" % [port, err])
 		return false
+	_enet_port = port
 	_begin_host(enet, Transport.ENET)
 	return true
 
@@ -274,6 +322,7 @@ func join_enet(address: String, port: int = DEFAULT_PORT) -> bool:
 		_end("%s (%s:%d, error %d)" % [CONNECT_FAILED, address, port, err])
 		return false
 	_set_peer(enet)
+	_enet_address = "%s:%d" % [address, port]
 	transport = Transport.ENET
 	_set_phase(Phase.CONNECTING, CONNECT_TIMEOUT, "Calling %s:%d..." % [address, port])
 	return true
@@ -332,6 +381,7 @@ func invite_friends() -> bool:
 func leave(reason: String = "") -> void:
 	if phase == Phase.OFFLINE:
 		return
+	left_by_choice = true
 	if reason == "":
 		reason = HOST_ENDED if hosting else YOU_LEFT
 	if phase == Phase.ONLINE and transport != Transport.SOLO:
@@ -445,6 +495,7 @@ func _can_start() -> bool:
 		return false
 	_close_linger()
 	last_reason = ""
+	left_by_choice = false
 	return true
 
 
@@ -490,12 +541,14 @@ func _set_phase(p: Phase, timeout: float, status: String) -> void:
 	phase = p
 	_deadline_usec = Time.get_ticks_usec() + int(timeout * 1e6) if timeout > 0.0 else 0
 	if status != "":
+		status_text = status
 		status_changed.emit(status)
 
 
 ## `linger`: keep the transport open (polled, deliveries ignored) until the others close their ends or BYE_LINGER.
 func _end(reason: String, linger: bool = false) -> void:
 	var was := phase
+	_solo_paused_usec = 0
 	_log("session ended: %s (was %s)" % [reason, Phase.keys()[was]])
 	var peer := multiplayer.multiplayer_peer
 	if peer != null and not (peer is OfflineMultiplayerPeer):

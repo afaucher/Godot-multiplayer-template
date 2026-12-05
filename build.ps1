@@ -6,7 +6,7 @@
 #   .\build.ps1 -Force                   # export even when tests fail (stamp gets ".untested" too)
 #
 # Output (build/ is gitignored):
-#   build/windows/<Game>.exe, <Game>.pck, steam_appid.txt, GodotSteam DLLs (when installed), pack_logs (M7), version.txt
+#   build/windows/<Game>.exe, <Game>.pck, steam_appid.txt, GodotSteam DLLs (when installed), pack_logs.ps1 + Pack_logs.bat, version.txt
 #   build/linux/<Game>.x86_64, <Game>.pck, steam_appid.txt, GodotSteam .so files (when installed), version.txt
 #   build/<Game>_windows_v<version>.zip   build/<Game>_linux_v<version>.tar.gz   (one top folder each; verified)
 #

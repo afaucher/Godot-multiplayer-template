@@ -13,6 +13,11 @@ run/flush_stdout_on_print=true
 
 Session="*res://scripts/net/session/net_session.gd"
 Flow="*res://scripts/flow/match_flow.gd"
+Audio="*res://scripts/audio/audio_director.gd"
+
+[rendering]
+
+environment/defaults/default_clear_color=Color(0.0784, 0.0863, 0.1098, 1)
 
 [audio]
 
