@@ -1,7 +1,7 @@
 # Godot Multiplayer Template: Specification
 
-Status: **draft v1**, 2026-12-05. Repository: **`afaucher/Godot-multiplayer-template`**. Placeholder game: **Polyrally**
-(n-player paddle-and-ball on a polygon arena).
+Status: **draft v1**, 2026-12-05. Repository: **`afaucher/Godot-multiplayer-template`**. Placeholder game: **Rally**
+(four-sided paddle-and-ball). It exists only to exercise the template and is meant to be deleted.
 
 This spec turns what flap, cast and babamech (and, before them, bridge-to-friendship, inkwood, project_deep_space,
 team-dark) built and learned into one reusable starting point. Each feature names the repo it comes from, so the port
@@ -14,9 +14,10 @@ this spec adds it and marks it **NEW**.
 ## 1. Goals and non-goals
 
 ### Goals
-1. **Clone, rename, play.** A new project starts with `tools/new_project.ps1 -Name "Foo"`. That gives a game that
-   builds, passes its tests, exports for Windows and Linux, finds friends through a Steam lobby, plays a match,
-   shows a results screen and goes back to the lobby. The game itself is the only thing left to write.
+1. **Clone, rename, play.** A new project starts with `tools/new_project.ps1 -Name "Foo"`. That gives a project
+   that builds, passes its tests, exports for Windows and Linux, finds friends through a Steam lobby, plays a match
+   (a skeleton mode in place of Rally), shows a results screen and goes back to the lobby, with drop-in/drop-out
+   throughout. The game itself is the only thing left to write.
 2. **One seam for the game.** Everything game-specific sits behind the `GameMode` contract (§6). Menus, settings,
    lobby, loading barrier, results, return to lobby, build and release never change when the game changes.
 3. **Co-op/versus netcode that feels good coast-to-coast** (80-120 ms RTT over Steam Datagram Relay, 1-2 % loss),
@@ -34,6 +35,8 @@ this spec adds it and marks it **NEW**.
 - Rollback or lockstep netcode. cast's options table explains why (option E).
 - macOS, mobile and web exports. The scripts leave room for them; they are not built or tested.
 - Godot's `MultiplayerSynchronizer` / `MultiplayerSpawner`. They are banned (§5.7).
+- More than 4 seats, bot difficulty levels, and anything that makes the placeholder game bigger than it needs to be.
+  *(Decided 2026-12-05: 4 players with bots, no difficulty levels, drop-in play.)*
 - CI (GitHub Actions) and Steam uploads (SteamPipe/steamcmd). Tests and releases run locally; builds ship as
   GitHub Release archives (§8.4). *(Decided 2026-12-05.)*
 - Steam Deck–specific work (layout target, Steam Input, verification). Plain Linux desktop builds are in scope.
@@ -127,24 +130,23 @@ metadata.*
 Layout: on the left, the **roster**; on the right, **match options** (host editable, read-only for clients); at the
 bottom, actions and a status/notes line.
 
-**Roster** (one row per seat, `MAX_SEATS` rows, 8 for Polyrally; up to 4 humans recommended, `MAX_HUMANS` is a
-setting of the template):
+**Roster:** always **`MAX_SEATS` = 4 seats**, and a **bot plays every seat no human holds**. A full room is 4 humans.
+A solo player gets 3 bots. There is no "add bot" or "fill with bots" option, and **bots have no difficulty levels**:
+there is one bot behaviour.
 - Seat colour swatch, avatar (Steam avatar via `SteamAvatar`, or a lettered square), name, host crown, **ready** tick,
-  **ping** (from `NetClock` RTT), and a "waiting" badge for a member who joined mid-match (§2.7).
-- **Bot rows** (babamech `Session.add_bot` / `remove_bot` / `set_bot_skill`, ids from `BOT_NAMES`). The host adds and
-  removes bots and sets each bot's skill (recruit / pilot / ace, the names from flap). Bots fill seats only, not
-  connections.
-- Host-only per-row menu: Kick (with reason), Make bot take this seat. Clients see a profile popup.
+  **ping** (from `NetClock` RTT). A bot's row shows its name (`BOT_NAMES`) and a bot badge.
+- Humans take the lowest free seat when they join and give it back to a bot when they leave (babamech's bot ids;
+  cast `Session.seats`).
+- Host-only per-row menu: Kick (with reason). Clients see a profile popup.
 
 **Match options** (`GameMode.options_schema()`, §6). The panel is generated from the schema, so a new game gets its
 own options UI for free. The host's values travel in `lobby.opts` (generalised from babamech's `sys.crew_opts`) and
-in `sys.welcome` for joiners. Polyrally options: mode (Lives / Points), lives (1-9) or points target (3-21), balls
-(1-3), ball speed (slow / normal / fast), fill with bots (on/off + count), arena (polygon or classic two-sided when
-N = 2), friendly paddle collisions (on/off).
+in `sys.welcome` for joiners. Rally has only two options, to keep the placeholder small: points target (3-21,
+default 7) and ball speed (slow / normal / fast).
 
 **Actions:**
 - **Ready / Not ready** (clients and host). Ready flags reset when you return from a match.
-- **Start** (host): enabled when every human is ready. **Force start** is on a long press. Start begins a **3 s
+- **Start** (host): enabled when every human in the lobby is ready (solo: at once). **Force start** is on a long press. Start begins a **3 s
   countdown** (`lobby.countdown {at}`, on the shared clock) that the host can cancel and that cancels itself when the
   roster changes. At zero the host sends `match.launch`.
 - **Invite friends** (Steam overlay, `Session.invite_crew`), plus the lobby code: Steam lobby id or, on ENet, the
@@ -163,7 +165,8 @@ join-requested callback as an overlay invite.
 `LOBBY → COUNTDOWN → LOADING → PLAYING → OUTCOME → RESULTS → LOBBY`. This generalises BtF's
 `round_machine.gd` (`LOBBY, RUNNING, CLOSING, SCORING`; "a menu is a state machine you can see"). The host changes
 state and every machine's screens follow the replicated state, so no screen decides on its own where the group goes
-next. The state is published as lobby data (`state`) for the browser.
+next. The state is published as lobby data (`state`) for the browser. **Joining is allowed in every state**
+(§2.7): a joiner lands on whatever screen the state says, mid-match included.
 
 ### 2.5 Loading barrier and match (`scenes/match.tscn`, `MatchScene`)
 *From babamech `net_mission.gd` and `ui/menu/loading_screen.gd`, and cast M1.*
@@ -181,7 +184,7 @@ next. The state is published as lobby data (`state`) for the browser.
 5. **The match** shows the `GameMode`'s scene plus the template **HUD shell**. The HUD uses a model/view split: a
    pure `HudModel` function turns state into a dictionary, so it can be tested headless, and the view only draws
    (BtF `hud_model.gd`, babamech `MissionHudModel`). The shell contains: scoreboard strip (seat colour, name,
-   score or lives), match clock, net-stats overlay (optional), toasts ("Rook joined", "Ava left: a bot took over"),
+   score), match clock, net-stats overlay (optional), toasts ("Ava joined: took over from Rook", "Ava left: a bot took over"),
    and the key-hint overlay (F1, flap).
 6. **Pause menu** (Esc / Start): Resume, Settings, Invite friends, Leave match (with a confirm). **Online, nothing
    pauses** and the tree keeps running (cast). **Solo**, it pauses the tree, and so does losing window focus (flap).
@@ -195,7 +198,9 @@ between-rounds board).*
 
 - **Banner:** outcome ("Ava wins!", "Team Blue wins", "Draw"), mode, and match length.
 - **Placement list:** 1st…Nth, with seat colours and avatars.
-- **Stat grid:** players across the top (seat order, bots by name) and one stat per row, from
+- **Stat grid:** seats across the top, each headed by who held it at the end (bots by name). A seat that changed
+  hands lists everyone who held it ("Rook → Ava 2:31"). Stats count per seat, so a drop-in player takes over the
+  seat's numbers along with its paddle. One stat per row, from
   `GameMode.stats_schema()`. Each row's **leaders are highlighted**. Ties all lead, and nothing is marked when
   everyone ties (`DebriefStats.leaders`). Sizes are fitted to the window (`DebriefBoard.fit`).
 - **Actions:**
@@ -206,40 +211,63 @@ between-rounds board).*
   - **Leave**: return to the main menu.
 - Results are also written to `user://results/<stamp>.json` and to the telemetry folder (§8.5).
 
-### 2.7 Joining, leaving and dropping mid-match
-- **Join while a match runs:** the joiner enters the lobby roster as **waiting**, sees "Match in progress" with a live
-  scoreboard (from `match.state` events), and is seated at the next launch. *This is NEW: babamech refuses with
-  "That crew is on a mission".* **v2:** cast's M6 seat handover, where the joiner takes a bot's seat mid-match
-  (`SeatHandover.take`, ownership epoch on snapshots, late-join snapshot per replicated class).
-- **Client leaves or drops mid-match:** the seat goes back to a bot, which takes over the same paddle where it is
-  (cast `Session.seats`). Everyone sees a toast. `GameMode.on_member_left(seat)` lets a game choose differently.
-- **Host leaves:** the session ends for everyone (`session_ended(reason)`), and they return to the main menu.
+### 2.7 Drop-in / drop-out (v1)
+*From cast M6 (`Session.join`, `SeatHandover.take`, ownership epochs, `NetEvents.LATE_JOIN`). babamech refuses a
+joiner during a mission; the template does not.*
+
+Any player can join at any moment while a seat is held by a bot, and there is **no waiting for the round**.
+- **In the lobby or countdown:** the joiner takes a bot's seat in the roster. A running countdown restarts.
+- **During loading:** the joiner is told the launch params, builds the match and joins the barrier like everyone else.
+  If the barrier has already released, they drop in as below.
+- **During the match:**
+  1. The host's `sys.welcome` carries `state = PLAYING` plus the launch params (`seed`, `mode_id`, `opts`). The joiner
+     shows the loading screen ("Joining match...") and builds the match from the seed.
+  2. It reports `match.ready {sum}`. On a checksum mismatch it is refused with "Desync: different arena".
+  3. The host picks the seat (lowest bot seat) and sends `match.join {seat, epoch, late_state}`.
+     - `late_state` is `GameMode.late_join_state()`: everything a fresh machine needs to show the match as it is
+       now. For Rally that is the ball trajectories, scores, serve state and every paddle's last pose.
+     - At the same moment the host broadcasts `match.seat {seat, peer, epoch}`.
+  4. The bot stops on the host. The joiner takes over the **same paddle where it is**, so the paddle never jumps.
+     - From that point the joiner owns and streams the paddle. Its snapshots carry the new **ownership epoch**, so
+       packets still in flight from the bot's stream are dropped.
+     - Every machine retargets that paddle's puppet to the new owner.
+  5. The loading screen fades out. The joiner is playing within about 1 s of the host's answer, with no pause for
+     anyone else.
+- **During the outcome hold or results:** the joiner takes a seat in the roster and lands on the results screen, with
+  the board showing the match that just ended.
+- **Leaving or dropping (drop-out):** the reverse. The host sends `match.seat {seat, bot_id, epoch+1}`, and a bot takes
+  over the same paddle where it is, with the seat's score kept. Everyone sees a toast.
+  `GameMode.on_seat_changed(seat, who)` is the hook a game uses for anything else.
+- **Full:** with 4 humans seated, a 5th is refused with "Lobby is full". The lobby's `seats_free` in Steam is 0, so
+  the browser and Quick join skip it.
+- **Host leaves:** the session ends for everyone (`session_ended(reason)`), and they return to the main menu (no host
+  migration).
 - **Refusals with a reason** (babamech `sys.refuse`): "Lobby is full", "Different build", "Different protocol",
-  "Kicked by host: <reason>".
+  "Desync: different arena", "Kicked by host: <reason>".
+
+**Rule for every game (enforced by `test_game_mode_contract` and `test_net_drop_in`):** every replicated thing must
+say how a late joiner gets it (cast's `LATE_JOIN` table): it is in `late_join_state()`, it can be derived from the
+seed and the shared clock, or it is cosmetic. A game that can't supply this is not template-compatible.
 
 ---
 
-## 3. The placeholder game: Polyrally
+## 3. The placeholder game: Rally
 
-The template ships with a small game that exercises every network pattern in §5 and has nothing in it worth keeping.
-It is meant to be deleted.
+**Rally is placeholder content.** It is the smallest game that exercises every network pattern in §5 (owned actors,
+a scheduled effect, defender-decides contacts, host arbitration, drop-in). Nothing outside `scripts/game/rally/`
+depends on it. Replacing it is a supported, tested operation (§6, "Replaceability"), so keep it small: features
+belong in the template, not in Rally.
 
 ### 3.1 Rules
-- **Arena:** a regular N-gon, N = number of seats (2-8). Each seat defends one side (its **goal**) with a **paddle**
-  that slides along that side. With N = 2 it is a classic two-goal court (two goals and two walls). Corners have round
-  posts, so the ball never gets stuck.
-- **Ball(s):** 1-3 (option). It serves from the centre after a 3 s countdown, in a direction rolled from the match RNG.
-  It speeds up 5 % per paddle hit up to a cap. The angle it leaves at depends on where it hit the paddle and on the
-  paddle's velocity.
-- **Lives mode (default):** each seat starts with L lives. A ball through your goal costs a life. At 0 you are out,
-  and your side becomes a wall (the polygon keeps its shape). The last seat standing wins. The **KO** is credited to
-  the last toucher.
-- **Points mode:** a ball through someone's goal scores for the last toucher (or for nobody if no one touched it since
-  the serve). First to K wins, or the highest score when the optional timer ends.
-- **Bots:** three skills (recruit / pilot / ace) that differ in reaction delay, aim error and predicted bounces. They
-  run on the host and are host-owned paddles.
-- **Stats** (results grid): goals conceded, KOs / points, hits, saves (a hit within 0.3 s of the goal line), longest
-  rally, fastest return.
+- **Arena:** a square. Each of the 4 seats defends one side (its **goal**) with a **paddle** that slides along that
+  side. Corners have round posts, so the ball never gets stuck.
+- **Ball:** one. It serves from the centre after a 2 s countdown, in a direction rolled from the match RNG. It speeds
+  up 5 % per paddle hit up to a cap. The angle it leaves at depends on where it hit the paddle.
+- **Scoring:** a ball through your goal gives a point to the last player who touched it (none if nobody touched it
+  since the serve), then the ball serves again. First to the points target wins.
+- **Bot:** one behaviour with no difficulty setting. It moves toward the ball's predicted crossing point, with a fixed
+  reaction delay and a small aim error. It runs on the host as a host-owned paddle.
+- **Stats** (results grid): points, goals conceded, hits, longest rally.
 
 ### 3.2 Controls
 Keyboard A/D or arrows, mouse X (optional), gamepad left stick / d-pad. Each paddle's "left" and "right" are mapped to
@@ -250,7 +278,7 @@ Flat-colour, generated meshes. There are no imported assets, so the template car
 approach). Seat colours come from one palette constant with a CVD-safe alternative. SFX: paddle hit, wall hit, goal,
 countdown beeps, all generated or CC0 (`assets/LICENSES.md`).
 
-### 3.4 How Polyrally maps onto the network model
+### 3.4 How Rally maps onto the network model
 This is the template's worked example of cast's "four shapes" (§5.3):
 
 | Thing | Shape | How it travels |
@@ -258,12 +286,14 @@ This is the template's worked example of cast's "four shapes" (§5.3):
 | A human's paddle | **Owned actor** (that player's machine) | 30 Hz unreliable snapshots `{pos, vel}` on `T_SNAP`, interpolated ~100 ms behind on the shared clock |
 | A bot's paddle | Owned actor (host) | Same stream, sent from the host |
 | Ball flight between contacts | **Scheduled effect** | State `(p0, v0, t0, epoch)`. Every machine computes the position analytically from the shared clock, wall and post bounces included (a pure function, so nothing streams) |
-| Ball ↔ paddle contact | **The defender decides** (the "victim decides" rule) | Each machine tests balls only against its **own** paddles (the host tests the bots). On a hit, the machine applies it locally at once and sends `ball.hit {ball, epoch, t, p, v}`. The host accepts the first claim with the current epoch, bumps the epoch and broadcasts `ball.traj {ball, epoch, t, p, v, toucher}`. Everyone rebases, and a small visual offset decays over 120 ms to hide the pop |
-| Goal / life lost | **Host-arbitrated** | The ball's crossing time `tc` is computable. The host waits `GOAL_GRACE` (`min(0.25 + rtt_defender/2, 0.4)` s) for a hit claim with `t ≤ tc`. With none, it sends `match.goal {seat, toucher, t}` |
-| Scores, lives, eliminations, serve, match end | Host-owned state | Reliable events `match.state`, `match.goal`, `match.serve`, `match.end` |
+| Ball ↔ paddle contact | **The defender decides** (the "victim decides" rule) | Each machine tests the ball only against its **own** paddle (the host tests the bots). On a hit, the machine applies it locally at once and sends `ball.hit {ball, epoch, t, p, v}`. The host accepts the first claim with the current epoch, bumps the epoch and broadcasts `ball.traj {ball, epoch, t, p, v, toucher}`. Everyone rebases, and a small visual offset decays over 120 ms to hide the pop |
+| Goal | **Host-arbitrated** | The ball's crossing time `tc` is computable. The host waits `GOAL_GRACE` (`min(0.25 + rtt_defender/2, 0.4)` s) for a hit claim with `t ≤ tc`. With none, it sends `match.goal {seat, toucher, t}` |
+| Scores, serve, match end | Host-owned state | Reliable events `match.state`, `match.goal`, `match.serve`, `match.end` |
+| Seat ownership (human ↔ bot) | **Host-arbitrated** | `match.seat {seat, owner, epoch}`; paddle snapshots carry the epoch, and stale ones are dropped |
+| Late joiner's view | Late-join snapshot | `late_join_state()`: ball `(p0, v0, t0, epoch)`, scores, serve state, paddle poses |
 | Hit sparks, shake, trails | **Cosmetic** | Local only, from their own `fx_rng` |
 
-Tests for this mapping: §9.1, `test_net_ball` and `test_net_goal`.
+Tests for this mapping: §9.1, `test_net_ball`, `test_net_goal` and `test_net_drop_in`.
 
 ---
 
@@ -291,7 +321,7 @@ Godot-multiplayer-template/
 │  ├─ flow/                 # GameMode contract, ModeRegistry, MatchFlow (host match lifecycle), Results
 │  ├─ ui/                   # theme/, menu/, settings/, lobby/, loading/, hud/, pause/, results/, widgets/
 │  ├─ audio/                # AudioDirector (Audio autoload), SoundBank
-│  ├─ game/polyrally/       # THE PLACEHOLDER: arena, paddle, ball, bot, rules, stats, mode.gd (implements GameMode)
+│  ├─ game/rally/           # THE PLACEHOLDER: arena, paddle, ball, bot, rules, stats, mode.gd (implements GameMode)
 │  └─ test_support/         # TestCase, NetTest, LayoutCheck, ShotCheck, FakeSteam: never exported
 ├─ tests/                   # test_*.gd, probe_*.gd, regressions/mutations.json
 ├─ tools/
@@ -300,7 +330,7 @@ Godot-multiplayer-template/
 └─ docs/
    ├─ SPEC.md (this)  ARCHITECTURE.md  networking.md  testing.md  release.md
    ├─ steam-playtest-checklist.md      # the two-PC manual sign-off (cast)
-   ├─ game-mode-contract.md            # how to replace Polyrally
+   ├─ game-mode-contract.md            # how to replace Rally
    └─ decisions.md                     # append-only, user-approved (babamech)
 ```
 
@@ -392,11 +422,13 @@ match.loading  client→host  {}
 match.ready    client→host  {sum, ms}
 match.wait     host→all     {ready:[peer]}
 match.go       host→all     {start_at}
-match.state    host→all     {…GameMode public state}          scores, lives, phase
+match.state    host→all     {…GameMode public state}          scores, phase
+match.join     host→joiner  {seat, epoch, late_state}         drop-in: the late-join snapshot (§2.7)
+match.seat     host→all     {seat, owner, epoch}              a seat changed hands (human ↔ bot)
 match.end      host→all     {reason, results}
 match.back     client→host  {}                                this player is back in the lobby
 match.rematch  host→all     {seed, start_t}
-<game>.*       GameMode events (polyrally: ball.hit, ball.traj, match.goal, match.serve)
+<game>.*       GameMode events (rally: ball.hit, ball.traj, match.goal, match.serve)
 ```
 `PROTOCOL` is bumped whenever any message changes. Lobbies filter on `protocol` and the full build stamp.
 
@@ -442,31 +474,48 @@ ever call this interface.
 ```gdscript
 class_name GameMode extends RefCounted
 # Identity & lobby
-func id() -> String                                  # "polyrally"
+func id() -> String                                  # "rally"
 func display_name() -> String
-func seat_limits() -> Vector2i                       # (min, max) seats incl. bots
 func options_schema() -> Array[Dictionary]           # [{key, label, type: bool|int|enum|float, default, min, max, choices}]
 func profile_schema() -> Array[Dictionary]           # extra per-player lobby fields (e.g. a loadout); [] for none
-func supports_bots() -> bool
 # Match lifecycle (every machine)
 func build(seed: int, opts: Dictionary, seats: Array) -> Node   # returns the match root; deterministic from inputs
 func checksum() -> String                            # compared at the barrier
 func start(at: float) -> void                        # released at match.go on the shared clock
-func on_member_left(seat: int) -> void               # default: a bot takes the seat
+func on_seat_changed(seat: int, owner: int, epoch: int) -> void  # drop-in / drop-out: hand the seat's actor over in place
+func late_join_state() -> Dictionary                 # host: everything a joiner needs to show the match as it is now
+func apply_late_join(state: Dictionary) -> void      # joiner: the inverse; checked by test_game_mode_contract
 func on_event(from: int, kind: String, data: Dictionary, stamp: float) -> void
 # Host only
 func host_tick(dt: float) -> void
+func make_bot(seat: int) -> Node                     # every seat is always played: a game must supply one bot
 func is_over() -> bool
 func results() -> Dictionary                         # {outcome, winner_seats, placements, stats: {stat_id: {seat: value}}, length_s}
-func public_state() -> Dictionary                    # what match.state carries (for HUD + waiting joiners)
+func public_state() -> Dictionary                    # what match.state carries (for the HUD)
 # Presentation
 func stats_schema() -> Array[Dictionary]             # [{id, label, better: "high"|"low", format}]
 func hud_scoreline(state: Dictionary) -> Array       # per seat {label, value} for the HUD strip
 func lab_subjects() -> Array                         # scenes to register in the lab
 ```
 
-`docs/game-mode-contract.md` walks through replacing Polyrally: delete `scripts/game/polyrally/`, add a mode, register
-it, and run the tests. The contract tests (`test_game_mode_contract`) run against every registered mode.
+Seat count is the template's (`MAX_SEATS` = 4, every seat always filled by a human or the game's bot), not the
+game's.
+
+### 6.1 Replaceability (a tested property, not a promise)
+- **The template's own tests never use Rally.** Lobby, barrier, drop-in, results and flow-loop tests run against
+  `test_support/stub_mode.gd`: a `GameMode` with one moving dot per seat, a fixed-time match and one stat. A broken or
+  deleted Rally cannot break the template's tests, and the stub shows the contract at its smallest.
+- **`test_game_mode_contract`** runs against every registered mode (Rally, the stub, your game). It checks:
+  - `build` and `checksum` are deterministic for a seed;
+  - the schemas are valid;
+  - `results()` matches `stats_schema()`;
+  - a `late_join_state()` → `apply_late_join()` round trip gives the same `checksum()` and `public_state()`.
+- **`tools/new_project.ps1 -Name Foo` removes Rally by default** (`-KeepPlaceholder` keeps it). It writes
+  `scripts/game/foo/mode.gd` from a commented skeleton (every contract method, with a no-op or minimal body) and
+  registers it, and the project still passes every test.
+- **`test_replace_placeholder`**: in a scratch copy, delete `scripts/game/rally/` and unregister it, then run the
+  template tests. They must all pass. `grep` for `rally` outside `scripts/game/rally/` and `docs/` must find nothing.
+- `docs/game-mode-contract.md` walks through writing a mode, using the stub and Rally as the two examples.
 
 ---
 
@@ -633,22 +682,24 @@ adds a line under `Unreleased` (Added / Changed / Fixed / Removed); `AGENTS.md` 
 | `test_net_contract` | §5.7 lint over every script |
 | `test_build_version` | `BuildVersion.resolve` edge cases |
 | `test_settings` | load / sanitize / save round-trip, unknown keys dropped, bad types → defaults, bindings round-trip |
-| `test_layout` | main, settings (each tab), lobby (1, 4, 8 seats), loading, HUD, results (2 and 8 players), pause: `fills_screen`, `on_screen`, `buttons_on_screen` at **16:9, 16:10, 4:3, 21:9** |
+| `test_layout` | main, settings (each tab), lobby (solo + 3 bots, 4 humans), loading, HUD, results (4 seats, incl. a seat that changed hands), pause: `fills_screen`, `on_screen`, `buttons_on_screen` at **16:9, 16:10, 4:3, 21:9** |
 | `test_focus` | **NEW**: every screen has a default focus, and every button is reachable by `ui_up/down/left/right` |
 | `test_net_handshake` (2-3) | ask/hello/welcome, roster, refusals (full, build, protocol), kick, bye |
-| `test_net_lobby` (3) | opts replicate, ready, countdown + cancel on roster change, bots add/remove/skill |
+| `test_net_lobby` (3) | opts replicate, ready, countdown + cancel on roster change, every empty seat a bot, a joiner takes the lowest bot seat |
 | `test_net_barrier` (3) | launch → ready → go; a desync kick; a slow-load kick |
 | `test_net_ball` (2, off/coast/rough) | ball trajectories identical (≤ 1 cm at the same host time); hit claims; epoch rejects stale claims |
 | `test_net_goal` (2) | goal grace: a late valid save wins and a missed save scores, under coast |
+| `test_net_drop_in` (3, off/coast) | a client joins mid-match: same checksum, takes a bot's seat with the paddle where it was, stale bot snapshots dropped by epoch, scores intact; it drops again and the bot takes back over; joins during countdown, loading and results land on the right screen |
 | `test_net_leaver` (3) | mid-match drop: a bot takes the seat, stats keep counting, the match ends normally |
+| `test_replace_placeholder` | §6.1: the template's tests pass with Rally deleted; no `rally` references outside its folder |
 | `test_net_host_left` (3) | clients return to the menu with `HOST_ENDED` / `HOST_SILENT` |
 | `test_flow_loop` (2-4) | **the whole loop, hands-off** (babamech `CrewAuto` flags): lobby → launch → match with bots → results → back to lobby → rematch → quit, and every process exits clean |
 | `test_steam_fake` | lobby create/list/join/invite/ghost-lobby paths against `FakeSteam` |
 | `test_game_mode_contract` | every registered mode: deterministic `build` + `checksum` for the same seed, schemas valid, results match `stats_schema` |
-| `test_polyrally_rules` | lives, KOs, points, elimination-to-wall, serve RNG from seed |
+| `test_rally_rules` | points to last toucher, none after an untouched serve, win at target, serve RNG from seed |
 | `test_lab` | sweeps every param of every lab subject (babamech) |
 | `test_visual` (VISUAL) | menu, lobby, match and results are not blank and differ from each other (`ShotCheck`) |
-| `test_perf` (SERIAL) | 8-seat match with 3 balls within frame budget headless |
+| `test_perf` (SERIAL) | a 4-bot match within frame budget headless |
 
 ### 9.2 Diagnostics
 - **FlowLog** (one-line `[Flow]` milestones: menu → lobby → launch → go → end → results → lobby), **HitchLog**
@@ -676,8 +727,8 @@ adds a line under `Unreleased` (Added / Changed / Fixed / Removed); `AGENTS.md` 
 
 ### 9.4 The lab (flap → babamech)
 `scenes/lab.tscn` plus `LabRegistry.SUBJECTS`. A subject implements `lab_params` / `set_lab_param`, `lab_options` /
-`set_lab_option`, `lab_focus`, `lab_radius` and `time_scale`. Polyrally registers the arena (N, radius), a paddle
-(speed, size) and bots (skill sliders, watch two bots rally). `test_lab` sweeps every subject automatically.
+`set_lab_option`, `lab_focus`, `lab_radius` and `time_scale`. Rally registers the arena (size), a paddle
+(speed, size) and the bot (watch four bots rally). `test_lab` sweeps every subject automatically.
 
 ---
 
@@ -687,7 +738,7 @@ adds a line under `Unreleased` (Added / Changed / Fixed / Removed); `AGENTS.md` 
 - **`tools/new_project.ps1 -Name "Foo" [-KeepPlaceholder]`** rewrites the game name everywhere it is
   written (`project.godot` `config/name`, export preset product name and exe name, the `<GAME>_GODOT` env var prefix,
   the user-data folder name, `LOBBY_GAME_KEY` with a fresh random suffix,
-  README title). It resets `VERSION` to `0.1.0` and `CHANGELOG.md`, and runs the tests. A test (`test_template_names`)
+  README title). It removes Rally and writes a skeleton mode unless `-KeepPlaceholder` (§6.1). It resets `VERSION` to `0.1.0` and `CHANGELOG.md`, and runs the tests. A test (`test_template_names`)
   fails if the template's name survives anywhere outside `docs/`.
 - **AGENTS.md** contents: a one-paragraph summary, the networking rules (§5.7, each naming its enforcing test), the
   folder rules, the test commands and gates ("run `-TestAll` after any change; before merge, `-TestAll` then
@@ -714,21 +765,18 @@ adds a line under `Unreleased` (Added / Changed / Fixed / Removed); `AGENTS.md` 
 | **M0** | Skeleton and pins | `godot_env.ps1` fetches the pinned engine, templates and GodotSteam on Windows and Linux; `test_runner -TestAll` runs (smoke, contract, build version); `build.ps1` exports a stamped Windows `.zip` and Linux `.tar.gz`; a tampered download fails the hash check |
 | **M1** | Menus and settings | Boot, main menu, settings (all tabs, rebind, live apply, persisted), pause shell; layout and focus tests at 4 aspect ratios; visual test shots |
 | **M2** | Session and lobby | ENet and Steam transports, handshake, roster, refusals, kick, bots, ready, countdown, opts, invites, browse; `run.ps1 -Crew 4` works on one PC; net tests pass under off/coast |
-| **M3** | Barrier and placeholder game, local | `GameMode` contract plus Polyrally playable solo against bots; loading screen; checksum barrier; `test_game_mode_contract`, rules tests |
-| **M4** | Polyrally online | Paddle streams, ball scheduled effect, defender-decides hits, host goal arbitration, leaver → bot; `test_net_ball`, `test_net_goal`, `test_net_leaver` pass under coast and rough |
-| **M5** | Results and loop | Results board, back to lobby (auto + manual), rematch, waiting joiners seated next round; `test_flow_loop` (2 and 4 processes) |
+| **M3** | Barrier and placeholder game, local | `GameMode` contract plus Rally and the stub mode playable solo against bots; loading screen; checksum barrier; `test_game_mode_contract`, rules tests |
+| **M4** | Rally online + drop-in | Paddle streams, ball scheduled effect, defender-decides hits, host goal arbitration, leaver → bot, drop-in seat handover; `test_net_ball`, `test_net_goal`, `test_net_leaver`, `test_net_drop_in` pass under coast and rough |
+| **M5** | Results and loop | Results board, back to lobby (auto + manual), rematch; `test_flow_loop` (2 and 4 processes) |
 | **M6** | Release | semver + stamp, CHANGELOG, `release.ps1 -Bump` → tag → tested build → `gh release create` with both archives, `SHA256SUMS.txt` and the CHANGELOG section as notes; `-DryRun`; pack_logs |
 | **M7** | Sign-off and polish | Two-PC Steam checklist passed (lobbies, invites both ways, cold-start invite, avatars, SDR RTT, 20-min coast soak with telemetry reviewed); `new_project.ps1` produces a renamed project that passes all tests |
-| v2 | Later | Mid-match seat handover (cast M6), spectator mode, text chat, macOS export, host migration (only if a game needs it) |
+| v2 | Later | Spectator mode, text chat, macOS export, host migration (only if a game needs it) |
 
 ---
 
 ## 12. Open questions for you
-1. **Names.** Placeholder game name (Polyrally?).
-2. **Player counts.** Default `MAX_HUMANS` 4 (what cast and babamech target) with 8 seats including bots, or 8 humans?
-3. **Mid-match join.** Is "wait for next round" enough for v1, with seat handover in v2?
-4. **Scripts.** Is pwsh-only acceptable, or keep `.sh` twins as inkwood and bridge-to-friendship do?
-5. **Code reuse.** Port babamech's `scripts/net/` and `scripts/app/` directly (fastest, already proven), or rewrite
+1. **Scripts.** Is pwsh-only acceptable, or keep `.sh` twins as inkwood and bridge-to-friendship do?
+2. **Code reuse.** Port babamech's `scripts/net/` and `scripts/app/` directly (fastest, already proven), or rewrite
    clean against this spec?
 
 ---
@@ -738,8 +786,8 @@ adds a line under `Unreleased` (Added / Changed / Fixed / Removed); `AGENTS.md` 
 | Repo | Engine | Takeaways for the template |
 |---|---|---|
 | **babamech** | 4.7 | The most complete, newest stack: `scripts/net/` (Session, wire, clock, link sim, telemetry, Steam lobby/identity/avatar), the hello handshake and refusals, bots in seats, a host-owned crew scale, the barrier with checksum, the loading screen, the debrief board, `GameSettings`, `GraphicsQuality` with the integrated-GPU relaunch, `UiScale`, `BuildVersion`, `CrewAuto` hands-off loops, `run.ps1 -Crew N -Link L`, layout/visual/serial/net tests, the contract lint, the lab |
-| **cast** | 4.7 | The networking design doc (owner authority, options table, BtF post-mortem, four content shapes), the M0-M7 build plan, seat handover / late join, invites while in a job, no pause online, `Net.guard_write`, the two-PC Steam checklist, `pack_logs` shipped beside the exe |
-| **flap** | 4.7 | Lab origin, `mutation_check` (bug replay gate), runner fails on engine `ERROR:`/`WARNING:`, `SHARDS`, perf / probe scripts, controls settings tabs, pause on focus loss, AI skill tiers, F1 hints / F3 instruments |
+| **cast** | 4.7 | The networking design doc (owner authority, options table, BtF post-mortem, four content shapes), the M0-M7 build plan, seat handover / drop-in (taken into v1), invites while in a job, no pause online, `Net.guard_write`, the two-PC Steam checklist, `pack_logs` shipped beside the exe |
+| **flap** | 4.7 | Lab origin, `mutation_check` (bug replay gate), runner fails on engine `ERROR:`/`WARNING:`, `SHARDS`, perf / probe scripts, controls settings tabs, pause on focus loss, F1 hints / F3 instruments |
 | **bridge-to-friendship** | 4.7 | `godot.manifest` engine pin + `godot_env` (deps in repo, version refusal, APPDATA/XDG redirect), `editor.ps1`, `import_check`, verified zip, `DebugSettings` registry + env overrides + console, round state machine, results screen, HUD model/view split; netcode post-mortem (reliable-by-accident snapshots, MTU, interpolation, measure don't guess) |
 | **inkwood** | 4.7 | BtF infra twin + `tar_pack` (0755 on Linux), `gate.ps1` (smoke-first, mutex), versioned `PROTOCOL` handshake with refuse, agent operating model (lead + builders, claims in `docs/status.md`) |
 | **project_deep_space** | 4.4 | `InputBindings` remapping (fix: save to `user://`), `PerfProbe` tags, UI font ramp, agent skills folder |
