@@ -19,6 +19,8 @@
 # MARKERS in a test's source:
 #   const TEST_TIMEOUT := N    wall-clock limit max(-TimeoutSec, 1.5 N + 30) s (also a literal `timeout_sec = N`)
 #   const SERIAL := true       measures wall-clock time: runs after everything else, alone
+#   const REALTIME := true     paced by the real clock (a solo session, whose clock is the wall clock): runs under
+#                              --max-fps 60 instead of --fixed-fps 60, so it doesn't spin a core waiting on real time
 #   const VISUAL := true       needs real pixels: skipped by -TestAll, run by -Visual (windowed; MPT_SHOW_WINDOWS=1 is
 #                              implied on Linux, which has no hidden desktop: use xvfb-run for a display-less box)
 #   const PEERS := N           a NET test: N processes over ENet on localhost (a host, then N-1 clients) with
@@ -123,7 +125,8 @@ function Get-FreePort {
 }
 
 function Start-Test([string]$Name, [string]$Display = "--headless") {
-    $g = Start-Godot $Name "--net-port $(Get-FreePort)" "--fixed-fps 60" $Display
+    $timing = if (Test-Marker $Name "REALTIME") { "--max-fps 60" } else { "--fixed-fps 60" }
+    $g = Start-Godot $Name "--net-port $(Get-FreePort)" $timing $Display
     return [PSCustomObject]@{ Name = $Name; Proc = $g.Proc; Out = $g.Out; Err = $g.Err; Watch = [Diagnostics.Stopwatch]::StartNew(); Timeout = (Get-TestTimeout $Name) }
 }
 
@@ -136,7 +139,10 @@ function Finish-Test($r, [string]$Note = "") {
     Set-Content -LiteralPath (Join-Path $logDir "$($r.Name).err.log") -Value $err
     # A script error inside a coroutine can abort a test silently and still end in a PASS marker: the bad-line rule.
     $ok = (-not $timedOut) -and ($r.Proc.ExitCode -eq 0) -and ($out -match [regex]::Escape(">>> [TEST PASSED] $($r.Name) <<<")) -and -not (Test-Bad ($out + "`n" + $err))
-    $secs = $r.Watch.Elapsed.TotalSeconds.ToString("F1")
+    # The process's own run time: a test collected late (after a slower one ahead of it) still reports what it took.
+    $secs = $r.Watch.Elapsed.TotalSeconds
+    try { $secs = ($r.Proc.ExitTime - $r.Proc.StartTime).TotalSeconds } catch {}
+    $secs = $secs.ToString("F1")
     if ($ok) { Write-Host "  PASS  $($r.Name)  ($secs s$Note)" -ForegroundColor Green }
     else {
         $why = if ($timedOut) { "timed out after $($r.Timeout) s" } else { "exit $($r.Proc.ExitCode)" }

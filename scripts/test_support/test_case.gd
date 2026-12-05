@@ -27,6 +27,8 @@ var _failures := 0
 var _done := false
 var _timer: Timer = null
 var _timeout_set := false
+var _wall_limit := 0.0
+var _wall_deadline_usec := 0
 
 
 func _ready() -> void:
@@ -96,6 +98,38 @@ func wait_until(cond: Callable, limit: float, what: String) -> bool:
 	return true
 
 
+## For single-process tests that drive the session (its clock, countdowns and timeouts are wall time, while --fixed-fps
+## runs game time as fast as the machine allows): the timeout becomes `limit` seconds of WALL time. Call it first in setup().
+func use_wall_clock(limit: float) -> void:
+	_timer.stop()
+	_wall_limit = limit
+	_wall_deadline_usec = Time.get_ticks_usec() + int(limit * 1e6)
+	var dog := Timer.new()
+	dog.wait_time = 0.25
+	dog.ignore_time_scale = true
+	dog.timeout.connect(_check_wall)
+	add_child(dog)
+	dog.start()
+
+
+func _check_wall() -> void:
+	if _wall_deadline_usec > 0 and Time.get_ticks_usec() > _wall_deadline_usec:
+		_wall_deadline_usec = 0
+		_fail("timed out after %.0fs (wall clock)" % _wall_limit)
+		finish()
+
+
+## Like wait_until, on the WALL clock (see use_wall_clock).
+func wait_wall(cond: Callable, limit: float, what: String) -> bool:
+	var end := Time.get_ticks_usec() + int(limit * 1e6)
+	while not cond.call():
+		if Time.get_ticks_usec() > end:
+			_fail("waited %.1fs (wall clock) for: %s" % [limit, what])
+			return false
+		await get_tree().process_frame
+	return true
+
+
 func finish() -> void:
 	if _done:
 		return
@@ -106,3 +140,5 @@ func finish() -> void:
 	else:
 		print(">>> [TEST FAILED] %s (%d failures) <<<" % [name, _failures])
 		get_tree().quit(1)
+
+

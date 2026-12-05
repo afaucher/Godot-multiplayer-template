@@ -9,12 +9,16 @@ extends TestCase
 ##    An allowlist entry needs a written reason, and adding one is a design decision to report, not a way to pass.
 ## B. The lint is run against lines that must fail (LINT_SAMPLES) and lines it must leave alone (LINT_CLEAN), so a broken
 ##    regex can't pass silently.
+## D. Authority declarations (rule 3): every script under scripts/game/ (and the stub mode) that has script vars
+##    defines net_fields() naming EVERY one of them (Net.SPAWN / OWNER / PRIVATE / LOCAL). Self-checked.
 ## C. Core isolation (rule 7): scripts/net/core/ references no class_name declared outside scripts/net/, so the core layer
 ##    can be re-copied from (and offered back to) other projects byte for byte (docs/net-provenance.md).
 
 const SCAN_DIR := "res://scripts/"
 const NET_DIR := "res://scripts/net/"
 const CORE_DIR := "res://scripts/net/core/"
+const GAME_DIR := "res://scripts/game/"
+const FIELD_SCRIPTS := ["res://scripts/test_support/stub_mode.gd"]
 
 ## [id, regex, message, {path: reason} allowlist, scope]. Scope "outside_net" (default) skips scripts/net/.
 var RULES := [
@@ -69,6 +73,7 @@ func setup() -> void:
 	_check_lint_samples()
 	_check_lint(scripts)
 	_check_core_isolation(scripts)
+	_check_net_fields(scripts)
 	finish()
 
 
@@ -192,4 +197,44 @@ static func all_scripts(dir: String) -> Array[String]:
 			out.append(dir + f)
 	for d in DirAccess.get_directories_at(dir):
 		out.append_array(all_scripts(dir + d + "/"))
+	return out
+
+
+## Rule 3: every gameplay script declares every var in net_fields().
+func _check_net_fields(paths: Array[String]) -> void:
+	var bad_sample := "var hp := 3\nvar pos := Vector2()\nfunc net_fields() -> Dictionary:\n\treturn {\"hp\": Net.OWNER}\n"
+	check(undeclared(bad_sample) == ["pos"], "net_fields check flags an undeclared var (%s)" % [undeclared(bad_sample)])
+	check(undeclared("var a := 1\n") == ["(no net_fields)"], "net_fields check flags a missing net_fields()")
+	check(undeclared("static var s := 1\nconst C := 2\nfunc f():\n\tvar local := 1\n").is_empty(), "statics, consts and locals are not script vars")
+	var n := 0
+	for p in paths:
+		if not (p.begins_with(GAME_DIR) or FIELD_SCRIPTS.has(p)):
+			continue
+		n += 1
+		for v in undeclared(FileAccess.get_file_as_string(p)):
+			check(false, "%s: var %s is not in net_fields() (classify it as Net.SPAWN / OWNER / PRIVATE / LOCAL)" % [p, v])
+	check(n >= 1, "net_fields check saw the gameplay scripts (%d)" % n)
+
+
+## The script vars a source doesn't classify in net_fields() ("(no net_fields)" when it has vars and no net_fields()).
+static func undeclared(src: String) -> Array[String]:
+	var vars: Array[String] = []
+	var re := RegEx.new()
+	re.compile("(?m)^var\\s+(\\w+)")
+	for m in re.search_all(src):
+		vars.append(m.get_string(1))
+	var out: Array[String] = []
+	if vars.is_empty():
+		return out
+	var i := src.find("func net_fields()")
+	if i < 0:
+		out.append("(no net_fields)")
+		return out
+	var body := src.substr(i)
+	var next := body.find("\nfunc ", 1)
+	if next > 0:
+		body = body.substr(0, next)
+	for v in vars:
+		if body.find("\"%s\"" % v) < 0:
+			out.append(v)
 	return out

@@ -9,6 +9,11 @@ run/main_scene="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.7")
 run/flush_stdout_on_print=true
 
+[autoload]
+
+Session="*res://scripts/net/session/net_session.gd"
+Flow="*res://scripts/flow/match_flow.gd"
+
 [audio]
 
 buses/default_bus_layout="res://default_bus_layout.tres"
