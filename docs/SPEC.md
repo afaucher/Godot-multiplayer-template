@@ -315,9 +315,10 @@ Godot-multiplayer-template/
 ├─ scripts/
 │  ├─ app/                  # Boot, GameSettings, GraphicsQuality, UiScale, BuildVersion, InputSetup,
 │  │                        # FlowLog, HitchLog, PerfProbe, CrewAuto, Lab, LabRegistry, Screens (router)
-│  ├─ net/                  # ALL network + Steam code (§5.7): Net, NetSession (=Session autoload), NetWire,
-│  │                        # NetClock, NetLink, NetSteamLink, NetTelemetry, NetMatch, NetLobby, NetStream,
-│  │                        # NetPuppetBuffer, SteamIdentity, SteamLobby, SteamAvatar
+│  ├─ net/                  # ALL network + Steam code (§5.7; docs/networking.md §6)
+│  │  ├─ core/              # verbatim from babamech: NetWire, NetClock, NetLink, NetSteamLink, NetTelemetry,
+│  │  │                     # SteamIdentity, SteamAvatar, SteamLobby (game-free, lint-enforced)
+│  │  └─ session/           # new: Session (autoload), NetSeats, NetMatch, NetJoin, NetStream, NetPuppetBuffer, Net
 │  ├─ flow/                 # GameMode contract, ModeRegistry, MatchFlow (host match lifecycle), Results
 │  ├─ ui/                   # theme/, menu/, settings/, lobby/, loading/, hud/, pause/, results/, widgets/
 │  ├─ audio/                # AudioDirector (Audio autoload), SoundBank
@@ -328,7 +329,7 @@ Godot-multiplayer-template/
 │  ├─ new_project.ps1       # stamp a new game from the template (§10)                     NEW
 │  └─ release/              # pack_logs.ps1 + Pack_logs.bat, shipped next to the exe (cast)
 └─ docs/
-   ├─ SPEC.md (this)  ARCHITECTURE.md  networking.md  testing.md  release.md
+   ├─ SPEC.md (this)  ARCHITECTURE.md  networking.md  net-provenance.md  testing.md  release.md
    ├─ steam-playtest-checklist.md      # the two-PC manual sign-off (cast)
    ├─ game-mode-contract.md            # how to replace Rally
    └─ decisions.md                     # append-only, user-approved (babamech)
@@ -348,6 +349,12 @@ static or owned by a scene. `GameSettings` is static, not an autoload (babamech)
 
 ## 5. Networking
 
+**Optimized for smooth play at high lag** (design link 90 ms RTT ±15 ms, 1.5 % loss; playable at 160 ms ±30 ms,
+4 % loss). Your own character never waits and is never corrected, and what you dodged on your screen did not hit you.
+The trade-offs: brief near-miss disagreements, no cheat resistance, no host migration. **`docs/networking.md` is the
+full contract**: targets, trade-offs, how each kind of lag is hidden, the infrastructure numbers, the rules and the
+content checklist.
+
 ### 5.1 Model: owner authority (cast option A, decided)
 - Each player's machine owns that player's actor(s), streams them, and is never corrected.
 - The host owns everything else: bots, AI, pickups, match state, scores.
@@ -362,19 +369,16 @@ static or owned by a scene. `GameSettings` is static, not an autoload (babamech)
 `docs/networking.md` is ported from cast's `docs/design/networking.md`. It keeps the bridge-to-friendship post-mortem,
 the options table and the new-content checklist, rewritten for the template.
 
-### 5.2 Transport and wire (port verbatim from babamech `scripts/net/`)
-| Piece | File | Notes |
-|---|---|---|
-| Session autoload: ENet and Steam transports, handshake, roster, refusals, leave / host left, kick, bots | `net_session.gd` | Strip babamech's mission, depot and mech specifics into `NetMatch` and the game |
-| Wire: one reliable RPC `_ev(kind, data, stamp)` on channel 1; `send_bytes` UNRELIABLE with a 7-byte header `u8 type, u16 seq, u32 stamp_ms` on channel 2; stale/duplicate drop per (sender, type) with u16 wrap | `net_wire.gd` | verbatim |
-| Shared clock: NTP-style bounds, slewed, `host_time()` | `net_clock.gd` | verbatim |
-| Link simulator off / coast / rough on ENet; Steam FakePacket* config | `net_link.gd`, `net_steam_link.gd` | verbatim |
-| Telemetry: one CSV row per second per machine; clients' rows filed on the host | `net_telemetry.gd` | §8.5 |
-| Relayed broadcast: a client's `broadcast_event` goes through the host, and others hear the real sender | `net_session.gd` | |
-| Steam init (one place, by string name so the project runs without the extension), persona, test seam `use_for_tests(fake)` | `steam_identity.gd` | |
-| Lobbies: create, first-open join, list, invites, `+connect_lobby`, ghost-lobby guard (`_join_abandoned`), Steam enter-response codes 2-11 turned into readable reasons (BtF) | `steam_lobby.gd` | extended with browse metadata and lobby type (browser UI after team-dark `server_browser.gd`) |
-| Avatars | `steam_avatar.gd` | |
-| Puppet interpolation buffer (~100 ms behind on the shared clock) and a generic owned-actor stream | `net_puppet_buffer.gd`, `net_mech_stream.gd` → `net_stream.gd` | generalise to a field-list codec |
+### 5.2 Where the code comes from (decided: extract, don't fork)
+Full reasoning, file-by-file provenance and the proof steps are in **`docs/networking.md` §6**. In short:
+- **`scripts/net/core/`** is copied verbatim from babamech `0d27844`: the game-agnostic transport layer (wire, clock,
+  link simulator, Steam link, telemetry, Steam identity, avatar and lobby) plus the multi-process test harness. It
+  holds the newest versions of cast's files, with the fixes four-player co-op found.
+- **`scripts/net/session/`** is new and small, written against §5.4 with babamech's `net_session.gd` /
+  `net_mission.gd` and cast's `net_join.gd` / `seat_handover.gd` / `net.gd` open as behaviour references, and with
+  every game-specific branch left out. Files: `net_session`, `net_seats`, `net_match`, `net_join`, `net_stream`
+  (a generic field-list owned-actor stream) and `net`.
+- `docs/net-provenance.md` records every file's source commit, so later fixes can flow both ways.
 
 Steam init is best-effort (BtF `SteamManager`). It accepts either return shape of `steamInit()` (bool or Dictionary,
 which varies by GodotSteam version) and pumps `run_callbacks()` only when Steam is available. `<GAME>_STEAM=off`
@@ -776,8 +780,6 @@ adds a line under `Unreleased` (Added / Changed / Fixed / Removed); `AGENTS.md` 
 
 ## 12. Open questions for you
 1. **Scripts.** Is pwsh-only acceptable, or keep `.sh` twins as inkwood and bridge-to-friendship do?
-2. **Code reuse.** Port babamech's `scripts/net/` and `scripts/app/` directly (fastest, already proven), or rewrite
-   clean against this spec?
 
 ---
 
