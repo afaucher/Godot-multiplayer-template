@@ -779,7 +779,8 @@ adds a line under `Unreleased` (Added / Changed / Fixed / Removed); `AGENTS.md` 
 ---
 
 ## 12. Open questions for you
-1. **Scripts.** Is pwsh-only acceptable, or keep `.sh` twins as inkwood and bridge-to-friendship do?
+None open. Answered:
+1. **Scripts.** PowerShell only, no `.sh` twins (decided 2026-12-05).
 
 ---
 

@@ -1,0 +1,25 @@
+; Engine configuration file. Keep it readable: input actions are registered in code (InputSetup), not here.
+
+config_version=5
+
+[application]
+
+config/name="Godot Multiplayer Template"
+run/main_scene="res://scenes/boot.tscn"
+config/features=PackedStringArray("4.7")
+run/flush_stdout_on_print=true
+
+[audio]
+
+buses/default_bus_layout="res://default_bus_layout.tres"
+
+[debug]
+
+file_logging/enable_file_logging=true
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"

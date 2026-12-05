@@ -1,0 +1,22 @@
+# godot.manifest: everything the build downloads, pinned. The ONLY place these versions are written down.
+#
+# Format: `key = value`, `#` starts a comment (inkwood / bridge-to-friendship format: pwsh and bash parse it in a few
+# lines, no JSON/TOML tooling needed). godot_env.ps1 reads it; tools/pin_deps.ps1 writes the sha256 lines.
+#
+# UPGRADING: change a version (or URL), run `.\tools\pin_deps.ps1`, commit the manifest. Every download is checked
+# against its sha256 here; a mismatch deletes the file and stops the build. A download with no hash recorded is refused
+# (set MPT_ALLOW_UNPINNED=1 to trial one without pinning: such a build must not be shipped).
+
+# --- Engine: a tag from https://github.com/godotengine/godot-builds/releases (e.g. 4.7-stable, 4.8-beta2) ---
+godot = 4.7-stable
+
+# --- GodotSteam GDExtension plugin: the zip whose addons/godotsteam/ goes into the project ---
+# Leave the URL empty to build and run without Steam (solo + ENet only). To use a local copy instead (e.g. another
+# project's addons/godotsteam folder or a downloaded zip), set MPT_GODOTSTEAM_FROM to that folder or zip.
+godotsteam.version = 4.17.1
+godotsteam.url =
+
+# --- sha256 of each download (written by tools/pin_deps.ps1) ---
+sha256.godot.windows = 02a5312236f4e0209c78bcb2f52135b1963e6b8888c873c9cee81459e60bcd71
+sha256.godot.linux = 0b1a6c54c2c619c12e169fe9241edda4b81080b519451cec2984bf0d2c6cb73c
+sha256.templates = 9714459dc071907c0f3d5f17d608faf69e7cda21331fc5d39c4503ffa4e99eec

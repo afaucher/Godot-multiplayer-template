@@ -1,0 +1,16 @@
+# Godot
+.godot/
+*.tmp
+
+# Generated (each gets a .gdignore from godot_env.ps1 so Godot never scans or packs it)
+build/
+test_logs/
+tmp/
+
+# Build stamp written by build.ps1 just before export (packed into the .pck via include_filter)
+version.txt
+
+# GodotSteam: installed by godot_env.ps1 (Install-GodotSteam) from the pinned zip or MPT_GODOTSTEAM_FROM, never committed.
+# The .gdextension comes with the binaries, so a checkout without them has no extension for Godot to fail to load.
+addons/godotsteam/*
+!addons/godotsteam/README.md
